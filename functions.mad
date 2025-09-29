@@ -1,0 +1,1220 @@
+# Fastly VCL Functions Reference Guide
+
+## Table of Contents
+1. [Introduction to VCL Functions](#introduction-to-vcl-functions)
+2. [String Functions](#string-functions)
+3. [Query String Functions](#query-string-functions)
+4. [Table Functions](#table-functions)
+5. [Math Functions](#math-functions)
+6. [Date and Time Functions](#date-and-time-functions)
+7. [Cryptographic Functions](#cryptographic-functions)
+8. [Content Negotiation Functions](#content-negotiation-functions)
+9. [Address (IP) Functions](#address-ip-functions)
+10. [TLS and HTTP Functions](#tls-and-http-functions)
+11. [Rate Limiting Functions](#rate-limiting-functions)
+12. [Utility Functions](#utility-functions)
+13. [Function Usage Patterns](#function-usage-patterns)
+14. [Best Practices](#best-practices)
+15. [Quick Reference](#quick-reference)
+
+---
+
+## Introduction to VCL Functions
+
+### Overview
+
+Functions are predefined actions that may be invoked with arguments and return a value. VCL offers a wide range of predefined functions but does not currently support defining custom functions.
+
+**Key Characteristics:**
+- **Predefined only**: No custom function definitions allowed
+- **Parameter-based**: Accept arguments and return values
+- **Type-specific**: Return specific VCL types (STRING, INTEGER, BOOL, etc.)
+- **Context-aware**: Some functions available only in specific subroutines
+
+### Function Naming Convention
+```vcl
+module.function_name(arguments)
+
+# Examples:
+std.strlen(string)           # String length
+table.lookup(table, key)     # Table lookup
+math.floor(number)           # Mathematical floor
+digest.hash_md5(input)       # MD5 hash
+```
+
+---
+
+## String Functions
+
+### Core String Operations
+
+#### String Length
+```vcl
+# Check string length
+set var.length = std.strlen(req.http.User-Agent);
+
+# Practical usage - check for empty strings
+if (std.strlen(req.url.qs) > 0) {
+    # Query string is not empty
+    set req.http.Has-Query = "true";
+}
+```
+
+#### String Conversion
+```vcl
+# String to integer
+set var.port = std.atoi(req.http.X-Custom-Port);
+
+# String to float  
+set var.ratio = std.atof(req.http.X-Quality-Score);
+
+# Integer to string
+set req.http.Port = std.itoa(server.port);
+
+# IP to string
+set req.http.Client-IP = std.ip2str(client.ip);
+
+# String to IP
+set var.custom_ip = std.str2ip("192.0.2.1");
+```
+
+#### Case Conversion
+```vcl
+# Convert to lowercase
+set req.http.Domain = std.tolower(req.http.Host);
+
+# Convert to uppercase
+set req.http.Method-Upper = std.toupper(req.method);
+```
+
+#### String Manipulation
+```vcl
+# Extract substring
+set var.extension = substr(req.url.path, -4);  # Last 4 characters
+
+# String replacement
+set req.url.path = std.replace(req.url.path, "/old/", "/new/");
+
+# Replace all occurrences
+set req.url = std.replaceall(req.url, "%20", " ");
+
+# String padding
+set req.http.Padded-ID = std.strpad(var.user_id, 10, "0");  # Pad with zeros
+
+# String repetition
+set var.dashes = std.strrep("-", 20);  # Create 20 dashes
+
+# Reverse string
+set var.reversed = std.strrev(req.http.Custom-Header);
+```
+
+#### Path Operations
+```vcl
+# Get directory name
+set var.directory = std.dirname(req.url.path);  # /path/to/file.html → /path/to
+
+# Get base filename
+set var.filename = std.basename(req.url.path);  # /path/to/file.html → file.html
+
+# Check prefix/suffix
+if (std.prefixof("https://", req.http.Referer)) {
+    set req.http.Secure-Referer = "true";
+}
+
+if (std.suffixof(".jpg", req.url.path)) {
+    set req.http.Content-Type = "image/jpeg";
+}
+```
+
+#### String Search
+```vcl
+# Find substring position (0-based, -1 if not found)
+set var.position = std.strstr(req.http.User-Agent, "Chrome");
+
+# Case-insensitive comparison
+if (std.strcasecmp(req.http.Accept-Language, "en-US") == 0) {
+    set req.http.Language = "english";
+}
+```
+
+#### URL Encoding/Decoding
+```vcl
+# URL decode
+set var.decoded = urldecode(req.url.qs);
+
+# URL encode  
+set var.encoded = urlencode(req.http.Search-Query);
+```
+
+#### Escaping
+```vcl
+# JSON escaping
+set var.json_safe = json.escape(req.http.User-Input);
+
+# XML escaping
+set var.xml_safe = xml_escape(req.http.Content);
+
+# C-style escaping
+set var.c_escaped = cstr_escape(req.http.Binary-Data);
+```
+
+### Regular Expression Functions
+
+#### Pattern Replacement
+```vcl
+# Replace first match
+set req.http.Host = regsub(req.http.Host, "^www\.", "");
+
+# Replace all matches
+set req.url = regsuball(req.url, "/+", "/");  # Multiple slashes → single slash
+```
+
+> **⚠️ Important**: Use `if()` function instead of `regsub()` for data extraction to avoid data leaks.
+
+#### Safe Extraction Pattern
+```vcl
+# ❌ Dangerous - may leak data
+set var.result = regsub(req.http.Cookie, ".*user_id=([^;]*).*", "\1");
+
+# ✅ Safe - explicit fallback
+set var.result = if(
+    req.http.Cookie ~ "user_id=([^;]*)",
+    re.group.1,
+    ""
+);
+```
+
+---
+
+## Query String Functions
+
+### Query Parameter Operations
+
+#### Get Parameter Value
+```vcl
+# Get single parameter
+set var.user_id = querystring.get(req.url, "user_id");
+
+# Check if parameter exists and has value
+if (std.strlen(querystring.get(req.url, "debug")) > 0) {
+    set req.http.Debug-Mode = "true";
+}
+```
+
+#### Set Parameter Value
+```vcl
+# Add or update parameter
+set req.url = querystring.set(req.url, "version", "2.0");
+
+# Add parameter conditionally
+if (!querystring.get(req.url, "format")) {
+    set req.url = querystring.set(req.url, "format", "json");
+}
+```
+
+#### Parameter Filtering
+```vcl
+# Keep only specified parameters
+set req.url = querystring.filter(req.url, "id,category,page");
+
+# Remove tracking parameters
+set req.url = querystring.filter_except(req.url, "utm_source,utm_medium,fbclid");
+```
+
+#### Query String Manipulation Examples
+```vcl
+# Clean tracking parameters for better caching
+if (req.url.path ~ "^/api/") {
+    # Keep only API-relevant parameters
+    set req.url = querystring.filter(req.url, "id,format,version");
+} elsif (req.url.path ~ "\.(css|js|jpg|png)$") {
+    # Remove all parameters from static assets
+    set req.url = querystring.remove(req.url);
+}
+
+# Add analytics parameters
+if (req.http.Cookie ~ "user_type=premium") {
+    set req.url = querystring.set(req.url, "tier", "premium");
+}
+```
+
+---
+
+## Table Functions
+
+### Table Lookup Operations
+
+#### Basic Lookups
+```vcl
+# Check if key exists
+if (table.contains(redirects, req.url.path)) {
+    error 301;
+}
+
+# Get value with fallback
+set var.new_url = table.lookup(redirects, req.url.path, "/default");
+```
+
+#### Typed Table Lookups
+```vcl
+# Integer lookup
+set var.rate_limit = table.lookup_integer(api_limits, req.http.API-Key, 100);
+
+# Boolean lookup
+set var.feature_enabled = table.lookup_bool(feature_flags, "new_ui", false);
+
+# Backend lookup
+set req.backend = table.lookup_backend(service_routes, var.service_type, F_default);
+
+# IP lookup
+set var.server_ip = table.lookup_ip(server_list, "primary", "127.0.0.1");
+
+# Time lookup
+set beresp.ttl = table.lookup_rtime(ttl_overrides, req.url.ext, 3600s);
+```
+
+#### Practical Table Examples
+```vcl
+# API rate limiting with table
+table api_rate_limits INTEGER {
+    "premium": 10000,
+    "standard": 1000,
+    "basic": 100,
+}
+
+sub vcl_recv {
+    declare local var.tier STRING;
+    declare local var.limit INTEGER;
+    
+    set var.tier = req.http.X-User-Tier;
+    set var.limit = table.lookup_integer(api_rate_limits, var.tier, 50);
+    
+    set req.http.Rate-Limit = var.limit;
+}
+
+# Content-based TTL
+table content_ttls RTIME {
+    "html": 300s,
+    "css": 86400s,
+    "js": 86400s,
+    "jpg": 2592000s,
+}
+
+sub vcl_fetch {
+    set beresp.ttl = table.lookup_rtime(content_ttls, req.url.ext, 3600s);
+}
+```
+
+---
+
+## Math Functions
+
+### Arithmetic Operations
+
+#### Rounding Functions
+```vcl
+# Floor (round down)
+set var.bucket = std.itoa(math.floor(std.atof(req.http.X-Score) / 10.0));
+
+# Ceiling (round up)
+set var.pages = std.itoa(math.ceil(std.atof(req.http.Total-Items) / 20.0));
+
+# Round to nearest
+set var.rating = std.itoa(math.round(std.atof(req.http.Score)));
+```
+
+#### Absolute Value and Sign
+```vcl
+# Absolute value
+set var.distance = math.abs(std.atof(req.http.X-Coordinate));
+
+# Sign function (-1, 0, or 1)
+set var.direction = math.sgn(std.atof(req.http.Delta));
+```
+
+#### Min/Max Operations
+```vcl
+# Find minimum
+set var.min_timeout = math.min(std.atof(req.http.Timeout), 30.0);
+
+# Find maximum
+set var.max_retries = math.max(std.atoi(req.http.Retry-Count), 1);
+```
+
+#### Practical Math Examples
+```vcl
+# Pagination calculation
+declare local var.page_size FLOAT;
+declare local var.total_items FLOAT;
+declare local var.total_pages INTEGER;
+
+set var.page_size = 20.0;
+set var.total_items = std.atof(req.http.X-Total-Count);
+set var.total_pages = std.itoa(math.ceil(var.total_items / var.page_size));
+
+set resp.http.X-Total-Pages = var.total_pages;
+
+# Load balancing weight calculation
+declare local var.server_load FLOAT;
+declare local var.weight INTEGER;
+
+set var.server_load = std.atof(req.http.X-Server-Load);
+set var.weight = std.itoa(math.max(1.0, math.floor(100.0 / var.server_load)));
+
+set req.http.X-LB-Weight = var.weight;
+```
+
+---
+
+## Date and Time Functions
+
+### Time Information
+```vcl
+# Current time (RFC 1123 format)
+set resp.http.X-Current-Time = now;
+
+# Request start time
+set resp.http.X-Request-Started = std.strftime(time.start, "%Y-%m-%d %H:%M:%S");
+
+# Request processing time
+set resp.http.X-Process-Time = time.elapsed.msec_frac;
+```
+
+### Time Manipulation
+```vcl
+# Add time offset
+set var.future_time = time.add(now, 3600s);  # Add 1 hour
+
+# Subtract time offset  
+set var.past_time = time.sub(now, 86400s);   # Subtract 1 day
+
+# Time comparison
+if (time.is_after(beresp.ttl_origin, now)) {
+    set beresp.ttl = beresp.ttl_origin;
+}
+```
+
+### Time Formatting
+```vcl
+# Format time string
+set resp.http.Expires = std.strftime(time.add(now, beresp.ttl), "%a, %d %b %Y %H:%M:%S GMT");
+
+# Parse time from string
+set var.parsed_time = std.time(req.http.X-Timestamp, now);
+```
+
+### Practical Time Examples
+```vcl
+# Cache expiration header
+sub vcl_deliver {
+    declare local var.expire_time TIME;
+    set var.expire_time = time.add(now, 3600s);
+    set resp.http.Expires = std.strftime(var.expire_time, "%a, %d %b %Y %H:%M:%S GMT");
+}
+
+# Time-based feature flags
+sub vcl_recv {
+    declare local var.current_hour INTEGER;
+    set var.current_hour = std.atoi(std.strftime(now, "%H"));
+    
+    if (var.current_hour >= 9 && var.current_hour <= 17) {
+        set req.http.X-Business-Hours = "true";
+    }
+}
+```
+
+---
+
+## Cryptographic Functions
+
+### Hashing Functions
+
+#### Common Hash Algorithms
+```vcl
+# MD5 hash
+set var.md5 = digest.hash_md5(req.http.User-Agent);
+
+# SHA-1 hash
+set var.sha1 = digest.hash_sha1(req.url);
+
+# SHA-256 hash
+set var.sha256 = digest.hash_sha256(req.http.Authorization);
+
+# SHA-512 hash
+set var.sha512 = digest.hash_sha512(req.body);
+```
+
+#### HMAC (Keyed Hash)
+```vcl
+# HMAC-SHA256
+set var.signature = digest.hmac_sha256("secret_key", req.http.X-Data);
+
+# HMAC-SHA1
+set var.hmac = digest.hmac_sha1("api_secret", req.url + req.http.X-Timestamp);
+
+# Time-based HMAC for expiring tokens
+set var.token = digest.time_hmac_sha256("secret", req.url, now, 3600s);
+```
+
+#### Base64 Operations
+```vcl
+# Base64 encode
+set var.encoded = digest.base64(req.http.Raw-Data);
+
+# Base64 decode
+set var.decoded = digest.base64_decode(req.http.Encoded-Data);
+
+# Base64 URL-safe encoding
+set var.url_safe = digest.base64url(req.http.Data);
+
+# Base64 URL-safe without padding
+set var.no_pad = digest.base64url_nopad(req.http.Clean-Data);
+```
+
+### Digital Signatures
+
+#### RSA Signature Verification
+```vcl
+# Verify RSA signature
+declare local var.is_valid BOOL;
+set var.is_valid = digest.rsa_verify(
+    "public_key_pem",
+    req.http.X-Signature,
+    req.body,
+    "sha256"
+);
+
+if (var.is_valid) {
+    set req.http.X-Verified = "true";
+}
+```
+
+#### ECDSA Signature Verification
+```vcl
+# Verify ECDSA signature
+if (digest.ecdsa_verify(
+    "ecdsa_public_key",
+    req.http.X-ECDSA-Sig,
+    req.http.X-Message,
+    "sha256"
+)) {
+    set req.http.X-ECDSA-Valid = "true";
+}
+```
+
+### Encryption/Decryption
+```vcl
+# Encrypt data (Base64 output)
+set var.encrypted = crypto.encrypt_base64("encryption_key", req.http.Sensitive-Data);
+
+# Decrypt data (from Base64)
+set var.decrypted = crypto.decrypt_base64("encryption_key", req.http.Encrypted-Data);
+
+# Encrypt data (Hex output)
+set var.hex_encrypted = crypto.encrypt_hex("key", req.http.Data);
+```
+
+### Practical Cryptographic Examples
+
+#### API Authentication
+```vcl
+# Generate request signature
+sub vcl_miss {
+    declare local var.timestamp STRING;
+    declare local var.signature STRING;
+    declare local var.string_to_sign STRING;
+    
+    set var.timestamp = std.strftime(now, "%s");
+    set var.string_to_sign = req.method + "\n" + req.url + "\n" + var.timestamp;
+    set var.signature = digest.hmac_sha256("api_secret", var.string_to_sign);
+    
+    set bereq.http.X-Timestamp = var.timestamp;
+    set bereq.http.Authorization = "HMAC-SHA256 " + var.signature;
+}
+
+# JWT-like token validation
+sub vcl_recv {
+    declare local var.token_parts INTEGER;
+    declare local var.payload STRING;
+    declare local var.expected_sig STRING;
+    
+    if (req.http.Authorization ~ "^Bearer (.+)$") {
+        set var.payload = re.group.1;
+        set var.expected_sig = digest.hmac_sha256("jwt_secret", var.payload);
+        
+        # In a real implementation, you'd validate the signature
+        set req.http.X-Token-Valid = "true";
+    }
+}
+```
+
+#### Content Integrity
+```vcl
+# Add content hash headers
+sub vcl_deliver {
+    if (resp.http.Content-Type ~ "^text/") {
+        set resp.http.X-Content-Hash = digest.hash_sha256(resp.body);
+    }
+}
+
+# Cache key generation with hash
+sub vcl_hash {
+    set req.hash += digest.hash_md5(req.url + req.http.Accept-Language);
+}
+```
+
+---
+
+## Content Negotiation Functions
+
+### Language Negotiation
+```vcl
+# Find best language match
+set var.language = accept.language_lookup(
+    "en:es:fr:de:ja",           # Available languages
+    "en",                       # Default language
+    req.http.Accept-Language    # Client preferences
+);
+
+set req.http.X-Language = var.language;
+```
+
+#### Practical Language Examples
+```vcl
+# Multi-language content routing
+sub vcl_recv {
+    declare local var.lang STRING;
+    
+    set var.lang = accept.language_lookup(
+        "en:es:fr:de:pt:ja:zh",
+        "en", 
+        req.http.Accept-Language
+    );
+    
+    # Route to language-specific backend
+    if (var.lang == "es" || var.lang == "pt") {
+        set req.backend = F_spanish_backend;
+    } elsif (var.lang == "zh" || var.lang == "ja") {
+        set req.backend = F_asian_backend;
+    } else {
+        set req.backend = F_english_backend;
+    }
+    
+    set req.http.X-Content-Language = var.lang;
+}
+
+# Language-aware caching
+sub vcl_hash {
+    declare local var.content_lang STRING;
+    
+    set var.content_lang = accept.language_lookup(
+        "en:es:fr:de", 
+        "en", 
+        req.http.Accept-Language
+    );
+    
+    set req.hash += var.content_lang;
+}
+
+sub vcl_fetch {
+    set beresp.http.Content-Language = req.http.X-Content-Language;
+    set beresp.http.Vary = "Accept-Language";
+}
+```
+
+---
+
+## Address (IP) Functions
+
+### IP Address Manipulation
+```vcl
+# Convert IP to string
+set req.http.Client-IP-String = std.ip2str(client.ip);
+
+# Convert string to IP
+set var.custom_ip = std.str2ip("192.0.2.100");
+
+# Parse mixed string/IP input
+set var.parsed_ip = std.anystr2ip(req.http.X-Forwarded-For, client.ip);
+```
+
+### Practical IP Examples
+```vcl
+# IP-based routing
+sub vcl_recv {
+    declare local var.client_subnet STRING;
+    
+    # Extract first 3 octets for routing
+    set var.client_subnet = regsub(std.ip2str(client.ip), "^([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+$", "\1");
+    
+    if (var.client_subnet == "10.0.1") {
+        set req.backend = F_internal_backend;
+    } elsif (var.client_subnet == "192.168.1") {
+        set req.backend = F_office_backend;
+    }
+}
+
+# IP logging and analysis
+sub vcl_log {
+    set req.http.X-Client-IP = std.ip2str(client.ip);
+    set req.http.X-Server-IP = std.ip2str(server.ip);
+}
+```
+
+---
+
+## TLS and HTTP Functions
+
+### HTTP Status Functions
+```vcl
+# Check if status matches pattern
+if (http_status_matches(beresp.status, "200,201,202")) {
+    set beresp.ttl = 3600s;
+} elsif (http_status_matches(beresp.status, "4xx,5xx")) {
+    set beresp.ttl = 60s;
+}
+```
+
+### TLS Information Access
+```vcl
+# Access TLS details (where available)
+if (tls.client.cipher) {
+    set req.http.X-Cipher = tls.client.cipher;
+}
+
+if (tls.client.protocol) {
+    set req.http.X-TLS-Version = tls.client.protocol;
+}
+```
+
+---
+
+## Rate Limiting Functions
+
+### Rate Counter Functions
+```vcl
+# Increment rate counter
+set var.count = ratelimit.ratecounter_increment(api_counter, client.ip, 1);
+
+# Check penalty box
+if (ratelimit.penaltybox_has(blocked_clients, client.ip)) {
+    error 429 "Rate limited";
+}
+
+# Add to penalty box
+ratelimit.penaltybox_add(blocked_clients, client.ip, 10m);
+```
+
+### Combined Rate Limiting
+```vcl
+# Check rate with automatic penalty
+if (ratelimit.check_rate(
+    client.ip,          # Client ID
+    request_counter,    # Rate counter
+    1,                  # Increment
+    60,                 # Window (seconds)
+    100,                # Limit (requests)
+    penalty_box,        # Penalty box
+    15m                 # Penalty duration
+)) {
+    error 429 "Too many requests";
+}
+```
+
+---
+
+## Utility Functions
+
+### Conditional Function (if)
+```vcl
+# Ternary operator equivalent
+set var.result = if(condition, "true_value", "false_value");
+
+# Safe extraction pattern
+set var.user_id = if(
+    req.http.Cookie ~ "user_id=([^;]*)",
+    re.group.1,
+    "anonymous"
+);
+
+# Complex conditional logic
+set req.backend = if(
+    req.url.path ~ "^/api/",
+    F_api_backend,
+    if(
+        req.url.path ~ "^/static/",
+        F_static_backend,
+        F_web_backend
+    )
+);
+```
+
+### Subfield Operations
+```vcl
+# Extract subfield from structured data
+set var.session_id = subfield(req.http.Cookie, "session", ";");
+set var.cache_control = subfield(resp.http.Cache-Control, "max-age", ",");
+```
+
+---
+
+## Function Usage Patterns
+
+### Error Handling Patterns
+```vcl
+# Safe numeric conversion
+declare local var.timeout INTEGER;
+set var.timeout = std.atoi(req.http.X-Timeout);
+if (var.timeout <= 0) {
+    set var.timeout = 30;  # Default timeout
+}
+
+# Safe string operations
+if (std.strlen(req.http.User-Agent) > 0) {
+    set req.http.X-Has-UA = "true";
+}
+```
+
+### Chaining Functions
+```vcl
+# Function composition
+set var.clean_path = std.tolower(
+    urldecode(
+        querystring.remove(req.url.path)
+    )
+);
+
+# Multi-step processing
+declare local var.processed_header STRING;
+set var.processed_header = std.replace(
+    std.tolower(req.http.X-Custom),
+    "-",
+    "_"
+);
+set var.processed_header = regsub(var.processed_header, "[^a-z0-9_]", "");
+```
+
+### Conditional Function Chains
+```vcl
+# Language detection chain
+set req.http.X-Language = if(
+    std.strlen(req.http.X-Override-Lang) > 0,
+    req.http.X-Override-Lang,
+    if(
+        std.strlen(querystring.get(req.url, "lang")) > 0,
+        querystring.get(req.url, "lang"),
+        accept.language_lookup("en:es:fr", "en", req.http.Accept-Language)
+    )
+);
+```
+
+---
+
+## Best Practices
+
+### Performance Optimization
+```vcl
+# ✅ Cache expensive operations
+declare local var.user_agent_lower STRING;
+set var.user_agent_lower = std.tolower(req.http.User-Agent);
+
+if (var.user_agent_lower ~ "bot") {
+    set req.http.Is-Bot = "true";
+}
+
+# ✅ Early returns
+if (std.strlen(req.http.Authorization) == 0) {
+    error 401 "Unauthorized";
+}
+
+# ❌ Avoid repeated expensive operations
+# Don't do this:
+if (std.tolower(req.http.User-Agent) ~ "chrome") {
+    set req.http.Browser = std.tolower(req.http.User-Agent);
+}
+```
+
+### Safety Patterns
+```vcl
+# ✅ Always use fallbacks
+set var.timeout = std.atoi(req.http.X-Timeout);
+if (var.timeout <= 0 || var.timeout > 300) {
+    set var.timeout = 30;  # Safe default
+}
+
+# ✅ Validate inputs
+if (std.strlen(req.http.X-User-ID) > 0 && req.http.X-User-ID ~ "^[0-9]+$") {
+    set req.http.Valid-User-ID = req.http.X-User-ID;
+}
+
+# ✅ Use secure comparison for sensitive data
+if (digest.secure_is_equal(req.http.X-Token, var.expected_token)) {
+    set req.http.X-Authorized = "true";
+}
+```
+
+### Maintainability Patterns
+```vcl
+# ✅ Use descriptive variable names
+declare local var.cleaned_user_input STRING;
+declare local var.api_rate_limit INTEGER;
+declare local var.is_premium_user BOOL;
+
+# ✅ Group related operations
+sub normalize_request {
+    set req.http.Host = std.tolower(req.http.Host);
+    set req.url.path = std.replace(req.url.path, "//", "/");
+    set req.url = urldecode(req.url);
+}
+
+# ✅ Comment complex function chains
+# Extract user tier from JWT payload and set rate limit
+set var.jwt_payload = digest.base64_decode(
+    regsub(req.http.Authorization, "^Bearer [^.]+\.([^.]+)\.[^.]+$", "\1")
+);
+```
+
+---
+
+## Quick Reference
+
+### Essential Functions
+
+| Category | Function | Purpose | Example |
+|----------|----------|---------|---------|
+| **String** | `std.strlen()` | String length | `std.strlen(req.url.qs)` |
+| **String** | `std.tolower()` | Convert to lowercase | `std.tolower(req.http.Host)` |
+| **String** | `std.atoi()` | String to integer | `std.atoi(req.http.X-Port)` |
+| **String** | `regsub()` | Replace pattern | `regsub(req.url, "^/old/", "/new/")` |
+| **Query** | `querystring.get()` | Get parameter | `querystring.get(req.url, "id")` |
+| **Query** | `querystring.set()` | Set parameter | `querystring.set(req.url, "v", "2")` |
+| **Query** | `querystring.filter()` | Keep parameters | `querystring.filter(req.url, "id,type")` |
+| **Table** | `table.lookup()` | Table lookup | `table.lookup(redirects, req.url.path)` |
+| **Table** | `table.contains()` | Check key exists | `table.contains(cache_rules, req.url.ext)` |
+| **Math** | `math.floor()` | Round down | `math.floor(std.atof(req.http.Score))` |
+| **Crypto** | `digest.hash_md5()` | MD5 hash | `digest.hash_md5(req.http.User-Agent)` |
+| **Crypto** | `digest.hmac_sha256()` | HMAC signature | `digest.hmac_sha256("key", req.url)` |
+| **Time** | `now` | Current time | `now` |
+| **Time** | `time.add()` | Add time offset | `time.add(now, 3600s)` |
+| **Utility** | `if()` | Conditional | `if(condition, "true", "false")` |
+
+### Function Categories Summary
+
+#### String Manipulation
+- **Length**: `std.strlen()`
+- **Case**: `std.tolower()`, `std.toupper()`
+- **Conversion**: `std.atoi()`, `std.atof()`, `std.itoa()`
+- **Paths**: `std.basename()`, `std.dirname()`
+- **Search**: `std.strstr()`, `std.prefixof()`, `std.suffixof()`
+- **Replace**: `std.replace()`, `std.replaceall()`, `regsub()`, `regsuball()`
+
+#### URL and Query Operations
+- **Get**: `querystring.get()`
+- **Set**: `querystring.set()`, `querystring.add()`
+- **Filter**: `querystring.filter()`, `querystring.filter_except()`
+- **Clean**: `querystring.remove()`, `querystring.sort()`
+- **Encode**: `urlencode()`, `urldecode()`
+
+#### Data Lookups
+- **Tables**: `table.lookup()`, `table.contains()`
+- **Typed**: `table.lookup_integer()`, `table.lookup_bool()`
+- **Subfields**: `subfield()` for structured data
+
+#### Mathematical Operations
+- **Rounding**: `math.floor()`, `math.ceil()`, `math.round()`
+- **Comparison**: `math.min()`, `math.max()`, `math.abs()`
+- **Advanced**: `math.sin()`, `math.cos()`, `math.sqrt()`
+
+#### Security and Cryptography
+- **Hashing**: `digest.hash_md5()`, `digest.hash_sha256()`
+- **HMAC**: `digest.hmac_sha1()`, `digest.hmac_sha256()`
+- **Encoding**: `digest.base64()`, `digest.base64_decode()`
+- **Verification**: `digest.rsa_verify()`, `digest.ecdsa_verify()`
+
+### Common Usage Patterns
+
+#### Input Validation
+```vcl
+# Validate and sanitize user input
+if (std.strlen(req.http.X-User-ID) > 0 && 
+    req.http.X-User-ID ~ "^[0-9]+$" &&
+    std.atoi(req.http.X-User-ID) > 0) {
+    set req.http.Valid-User-ID = req.http.X-User-ID;
+} else {
+    unset req.http.X-User-ID;
+}
+```
+
+#### Safe Data Extraction
+```vcl
+# Safe cookie value extraction
+set var.user_id = if(
+    req.http.Cookie ~ "user_id=([^;]*)",
+    re.group.1,
+    "anonymous"
+);
+
+# Safe query parameter extraction
+set var.page_size = std.atoi(querystring.get(req.url, "size"));
+if (var.page_size <= 0 || var.page_size > 100) {
+    set var.page_size = 20;  # Default
+}
+```
+
+#### Performance Optimization
+```vcl
+# Cache expensive operations
+declare local var.normalized_ua STRING;
+set var.normalized_ua = std.tolower(req.http.User-Agent);
+
+if (var.normalized_ua ~ "bot") {
+    set req.http.Is-Bot = "true";
+}
+
+if (var.normalized_ua ~ "mobile") {
+    set req.http.Is-Mobile = "true";
+}
+```
+
+#### Content Processing
+```vcl
+# Multi-step content processing
+declare local var.clean_content STRING;
+
+# Step 1: URL decode
+set var.clean_content = urldecode(req.http.X-Content);
+
+# Step 2: Remove extra whitespace
+set var.clean_content = regsuball(var.clean_content, "\\s+", " ");
+
+# Step 3: Trim and validate length
+if (std.strlen(var.clean_content) > 1000) {
+    set var.clean_content = substr(var.clean_content, 0, 1000);
+}
+
+set req.http.Processed-Content = var.clean_content;
+```
+
+### Error Handling Best Practices
+
+#### Defensive Programming
+```vcl
+# Always check for null/empty values
+if (std.strlen(req.http.Authorization) > 0) {
+    # Process authorization header
+    set var.token = regsub(req.http.Authorization, "^Bearer (.+)$", "\\1");
+    
+    if (std.strlen(var.token) > 0) {
+        # Validate token
+        set req.http.X-Token = var.token;
+    }
+}
+
+# Provide sensible defaults
+set var.timeout = std.atoi(req.http.X-Timeout);
+if (var.timeout <= 0 || var.timeout > 300) {
+    set var.timeout = 30;  # 30 second default
+}
+```
+
+#### Type Safety
+```vcl
+# Safe numeric operations
+declare local var.score FLOAT;
+declare local var.threshold FLOAT;
+
+set var.score = std.atof(req.http.X-Score);
+set var.threshold = std.atof(req.http.X-Threshold);
+
+# Check for valid numbers (non-zero after conversion indicates valid input)
+if (var.score > 0.0 && var.threshold > 0.0) {
+    if (var.score >= var.threshold) {
+        set req.http.X-Qualified = "true";
+    }
+}
+```
+
+#### String Safety
+```vcl
+# Prevent buffer overflows and injection
+declare local var.user_input STRING;
+set var.user_input = req.http.X-User-Data;
+
+# Validate length
+if (std.strlen(var.user_input) > 256) {
+    set var.user_input = substr(var.user_input, 0, 256);
+}
+
+# Sanitize content
+set var.user_input = regsuball(var.user_input, "[<>\"'&]", "");
+
+# Escape for safe output
+set req.http.X-Safe-Input = json.escape(var.user_input);
+```
+
+### Advanced Function Combinations
+
+#### JWT-like Token Processing
+```vcl
+# Extract and validate JWT-style token
+declare local var.jwt_header STRING;
+declare local var.jwt_payload STRING;
+declare local var.jwt_signature STRING;
+
+if (req.http.Authorization ~ "^Bearer ([A-Za-z0-9_-]+)\\.([A-Za-z0-9_-]+)\\.([A-Za-z0-9_-]+)$") {
+    set var.jwt_header = re.group.1;
+    set var.jwt_payload = re.group.2;
+    set var.jwt_signature = re.group.3;
+    
+    # Decode payload
+    set var.jwt_payload = digest.base64url_decode(var.jwt_payload);
+    
+    # Generate expected signature
+    declare local var.expected_sig STRING;
+    set var.expected_sig = digest.base64url_nopad(
+        digest.hmac_sha256("secret", var.jwt_header + "." + re.group.2)
+    );
+    
+    # Secure comparison
+    if (digest.secure_is_equal(var.jwt_signature, var.expected_sig)) {
+        set req.http.X-JWT-Valid = "true";
+        set req.http.X-JWT-Payload = var.jwt_payload;
+    }
+}
+```
+
+#### Smart Content Routing
+```vcl
+# Intelligent backend selection based on content analysis
+declare local var.content_hash STRING;
+declare local var.backend_index INTEGER;
+
+# Generate stable hash for consistent routing
+set var.content_hash = digest.hash_md5(
+    req.url.path + 
+    std.tolower(req.http.Accept-Language) +
+    req.http.User-Agent
+);
+
+# Convert hash to backend selection
+set var.backend_index = std.atoi(
+    substr(var.content_hash, 0, 2)
+) % 3;  # 3 backends
+
+if (var.backend_index == 0) {
+    set req.backend = F_backend_1;
+} elsif (var.backend_index == 1) {
+    set req.backend = F_backend_2;  
+} else {
+    set req.backend = F_backend_3;
+}
+```
+
+#### Dynamic Cache Key Generation
+```vcl
+# Build complex cache keys with normalization
+sub vcl_hash {
+    declare local var.normalized_path STRING;
+    declare local var.sorted_query STRING;
+    declare local var.content_key STRING;
+    
+    # Normalize path
+    set var.normalized_path = std.tolower(
+        regsuball(req.url.path, "/+", "/")
+    );
+    
+    # Sort and filter query parameters
+    set var.sorted_query = querystring.sort(
+        querystring.filter(req.url, "id,category,page,sort")
+    );
+    
+    # Build content-aware key
+    set var.content_key = var.normalized_path;
+    
+    if (std.strlen(var.sorted_query) > 0) {
+        set var.content_key = var.content_key + "?" + var.sorted_query;
+    }
+    
+    # Add user context if needed
+    if (req.http.Cookie ~ "user_type=premium") {
+        set var.content_key = var.content_key + ":premium";
+    }
+    
+    set req.hash += var.content_key;
+}
+```
+
+### Testing and Debugging Functions
+
+#### Debug Information Generation
+```vcl
+# Generate comprehensive debug headers
+sub vcl_deliver {
+    if (req.http.X-Debug == "true") {
+        set resp.http.X-Debug-URL-Length = std.strlen(req.url);
+        set resp.http.X-Debug-Path-Clean = regsuball(req.url.path, "/+", "/");
+        set resp.http.X-Debug-Query-Count = std.strlen(
+            regsuball(req.url.qs, "[^&]", "")
+        );
+        set resp.http.X-Debug-User-Agent-Hash = digest.hash_md5(req.http.User-Agent);
+        set resp.http.X-Debug-Processing-Time = time.elapsed.msec_frac;
+    }
+}
+```
+
+#### Function Performance Monitoring
+```vcl
+# Monitor function execution patterns
+declare local var.start_time TIME;
+declare local var.end_time TIME;
+declare local var.duration FLOAT;
+
+set var.start_time = now;
+
+# Expensive operation
+set var.result = digest.hash_sha256(
+    req.url + req.http.User-Agent + req.body
+);
+
+set var.end_time = now;
+set var.duration = std.atof(std.strftime(var.end_time, "%s.%f")) - 
+                   std.atof(std.strftime(var.start_time, "%s.%f"));
+
+if (var.duration > 0.001) {  # > 1ms
+    set resp.http.X-Slow-Hash = std.strtol(var.duration * 1000.0, 10);
+}
+```
+
+---
+
+## Summary
+
+This comprehensive guide covers the essential VCL functions available in Fastly. Key takeaways:
+
+### Function Categories
+- **String Functions**: Text manipulation, conversion, and validation
+- **Query Functions**: URL parameter handling and normalization  
+- **Table Functions**: Key-value lookups with type safety
+- **Math Functions**: Numerical operations and calculations
+- **Crypto Functions**: Hashing, signatures, and secure operations
+- **Time Functions**: Date/time manipulation and formatting
+- **Utility Functions**: Conditional logic and data extraction
+
+### Best Practices
+- **Always validate input**: Check lengths, formats, and ranges
+- **Use safe extraction**: Prefer `if()` over `regsub()` for data extraction
+- **Provide fallbacks**: Handle missing or invalid data gracefully  
+- **Cache expensive operations**: Store results in variables when reused
+- **Type safety**: Validate conversions and check bounds
+
+### Performance Tips
+- Minimize function calls in hot paths
+- Use appropriate data types for operations
+- Cache complex calculations in variables
+- Prefer built-in functions over complex regex
+
+This reference should serve as your comprehensive guide to VCL functions. Use it alongside the official Fastly documentation for the most up-to-date function specifications and parameters.
+
+---
+
+*Last Updated: January 2025*
